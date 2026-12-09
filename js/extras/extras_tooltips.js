@@ -160,6 +160,140 @@
                 .attr('rel', 'movie-info');
         }
 
+        function parseRatingValue(raw) {
+            if (raw === undefined || raw === null || raw === '') {
+                return null;
+            }
+            var num = parseInt(raw, 10);
+            if (isNaN(num)) {
+                return null;
+            }
+            if (num === 0) {
+                return 0;
+            }
+            if (num >= 1 && num <= 5) {
+                return num;
+            }
+            if (num === 20 || num === 40 || num === 60 || num === 80 || num === 100) {
+                return num / 20;
+            }
+            return null;
+        }
+
+        function extractUserRating($data) {
+            var detectedRating = null;
+            var $myRatings = $data.find('.my-rating');
+            var $starWidgets = $myRatings.length > 0
+                ? $myRatings.find('.stars-rating')
+                : $data.find('.box-rating .stars-rating');
+
+            // 1. Check active star/trash elements inside .stars-rating
+            $starWidgets.each(function () {
+                if (detectedRating !== null) {
+                    return false;
+                }
+                var $starsRating = $(this);
+                var $activeItems = $starsRating.find('.active, .selected');
+
+                if ($activeItems.length > 0) {
+                    var maxStars = null;
+                    var hasTrash = false;
+
+                    $activeItems.each(function () {
+                        var $el = $(this);
+                        var parsed = parseRatingValue($el.attr('data-rating'));
+
+                        if (parsed === null) {
+                            var cls = $el.attr('class') || '';
+                            var starMatch = cls.match(/\bstar-(0|20|40|60|80|100|[1-5])\b/);
+                            if (starMatch) {
+                                parsed = parseRatingValue(starMatch[1]);
+                            } else if ($el.hasClass('trash')) {
+                                parsed = 0;
+                            }
+                        }
+
+                        if (parsed === 0) {
+                            hasTrash = true;
+                        } else if (parsed !== null && (maxStars === null || parsed > maxStars)) {
+                            maxStars = parsed;
+                        }
+                    });
+
+                    if (maxStars !== null) {
+                        detectedRating = maxStars;
+                        return false;
+                    }
+                    if (hasTrash) {
+                        detectedRating = 0;
+                        return false;
+                    }
+
+                    // Fallback: count active .star elements if they have no data-rating/star-N class
+                    var activeStarCount = $starsRating.find('.star.active, .star.selected').not('.trash, .star-0').length;
+                    if (activeStarCount >= 1 && activeStarCount <= 5) {
+                        detectedRating = activeStarCount;
+                        return false;
+                    }
+                }
+
+                // Check data-rating or stars-N class directly on .stars-rating
+                var widgetDataRating = parseRatingValue($starsRating.attr('data-rating'));
+                if (widgetDataRating !== null) {
+                    detectedRating = widgetDataRating;
+                    return false;
+                }
+                var widgetCls = $starsRating.attr('class') || '';
+                var widgetMatch = widgetCls.match(/\bstars-([0-5])\b/);
+                if (widgetMatch) {
+                    detectedRating = parseInt(widgetMatch[1], 10);
+                    return false;
+                }
+            });
+
+            // 2. Fallback: static .stars element inside .my-rating only (never .others-rating)
+            if (detectedRating === null && $myRatings.length > 0) {
+                $myRatings.find('.stars').each(function () {
+                    var cls = $(this).attr('class') || '';
+                    var match = cls.match(/\bstars-([0-5])\b/);
+                    if (match) {
+                        detectedRating = parseInt(match[1], 10);
+                        return false;
+                    }
+                    if ($(this).hasClass('trash')) {
+                        detectedRating = 0;
+                        return false;
+                    }
+                });
+            }
+
+            return detectedRating;
+        }
+
+        function formatUserRatingHtml(userRating) {
+            if (userRating === null || typeof userRating === 'undefined') {
+                return "";
+            }
+            if (userRating === 0) {
+                return '<div class="my-rating-tooltip my-rating-trash">' +
+                    '<span class="my-rating-label">Moje hodnocení</span>' +
+                    '<span class="my-rating-odpad">odpad!</span>' +
+                    '</div>';
+            }
+            var starsHtml = '';
+            for (var s = 1; s <= 5; s++) {
+                if (s <= userRating) {
+                    starsHtml += '<span class="my-star-filled">&#9733;</span>';
+                } else {
+                    starsHtml += '<span class="my-star-empty">&#9733;</span>';
+                }
+            }
+            return '<div class="my-rating-tooltip">' +
+                '<span class="my-rating-label">Moje hodnocení</span>' +
+                '<span class="my-rating-stars">' + starsHtml + '</span>' +
+                '</div>';
+        }
+
         function getMovieProfile(url, e) {
             var content;
             return $.ajax({
@@ -170,14 +304,15 @@
                 success: function (data) {
                     // ignore if there is some redirection
                     if (typeof data.redirect == 'undefined') {
-                        var content = "<table border=\"0\"><tr><td>";
-                        var poster = $(data).find('.film-posters').get(0);
+                        var $data = $(data);
+                        var content = "<table border=\"0\" data-tooltip-ver=\"2\"><tr><td>";
+                        var poster = $data.find('.film-posters').get(0);
                         if (typeof poster == 'undefined') {
                             return false;
                         }
                         content += poster.outerHTML;
                         content += "<br>";
-                        var rating = $(data).find('.film-rating-average').last().text();
+                        var rating = $data.find('.film-rating-average').last().text();
                         var ratingNumbersOnly = parseInt(rating);
                         if (ratingNumbersOnly >= 70) {
                             rating = "<div id=\"rating-good\">" + rating + "</div>";
@@ -188,17 +323,22 @@
                         }
                         content += rating;
 
+                        var userRatingHtml = formatUserRatingHtml(extractUserRating($data));
+
                         // Function to finalize and show popup
                         var finalizePopup = function (imdbRatingHtml) {
                             if (imdbRatingHtml) {
                                 content += imdbRatingHtml;
                             }
+                            if (userRatingHtml) {
+                                content += userRatingHtml;
+                            }
 
                             content += "</td><td>";
-                            content += $(data).find('.film-info h1').get(0).outerHTML;
-                            content += $(data).find('.film-info .genres').get(0).outerHTML;
-                            content += $(data).find('.film-info .origin').get(0).outerHTML;
-                            var creators = $(data).find('.film-info .creators').text();
+                            content += $data.find('.film-info h1').get(0).outerHTML;
+                            content += $data.find('.film-info .genres').get(0).outerHTML;
+                            content += $data.find('.film-info .origin').get(0).outerHTML;
+                            var creators = $data.find('.film-info .creators').text();
                             creators = creators.substr(0, 500);
                             creators = creators.replace('Režie:', '<br><strong>Režie:</strong>');
                             creators = creators.replace('Předloha:', '<br><strong>Předloha:</strong>');
@@ -306,7 +446,7 @@
             var content;
             $.when(retrieveFromCache(CacheType.MOVIE, getCsfdIdFromUrl(urls[urls.length - 1]))).then(function (result) {
                 cache = result;
-                if (typeof cache != 'undefined' && cache != null && cache.tooltipContent != null) {
+                if (typeof cache != 'undefined' && cache != null && cache.tooltipContent != null && cache.tooltipContent.indexOf('data-tooltip-ver="2"') !== -1) {
                     content = cache.tooltipContent;
                     fillUpMoviePopup(content, e);
                 } else {
@@ -348,6 +488,19 @@
             out: destroyMoviePopup,
             interval: 400, // delay before 'over'
             timeout: 200 // delay before 'out'
+        });
+
+        // Invalidate cached movie tooltip when the user changes or removes their rating on a movie page
+        $(document).on('click', '.my-rating .stars-rating a, .my-rating .stars-rating .star, .my-rating .stars-rating .trash, .my-rating a[href*="rating"]', function () {
+            var currentMovieId = getCsfdIdFromUrl(window.location.href);
+            if (currentMovieId && chrome.runtime && chrome.runtime.id) {
+                chrome.storage.local.get('movies', function (result) {
+                    if (result && result.movies && result.movies[currentMovieId]) {
+                        result.movies[currentMovieId].tooltipContent = null;
+                        chrome.storage.local.set({ 'movies': result.movies });
+                    }
+                });
+            }
         });
 
     });
