@@ -274,6 +274,20 @@ div#rating {
     color: #e31e24;
 }
 
+.movie-tooltip .my-rating-tooltip .my-star-half {
+    position: relative;
+    display: inline-block;
+}
+
+.movie-tooltip .my-rating-tooltip .my-star-half-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 50%;
+    overflow: hidden;
+    color: #e31e24;
+}
+
 .movie-tooltip .my-rating-tooltip .my-star-empty {
     color: #555;
 }

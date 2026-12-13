@@ -164,18 +164,42 @@
             if (raw === undefined || raw === null || raw === '') {
                 return null;
             }
-            var num = parseInt(raw, 10);
+            var normalized = String(raw).trim().replace(',', '.');
+            var num = parseFloat(normalized);
             if (isNaN(num)) {
                 return null;
             }
             if (num === 0) {
                 return 0;
             }
-            if (num >= 1 && num <= 5) {
+            if (num > 0 && num <= 5 && Math.round(num * 2) === num * 2) {
                 return num;
             }
-            if (num === 20 || num === 40 || num === 60 || num === 80 || num === 100) {
+            if (num >= 10 && num <= 100 && num % 10 === 0) {
                 return num / 20;
+            }
+            return null;
+        }
+
+        function parseStarsClass(cls) {
+            if (!cls) {
+                return null;
+            }
+            var halfDashMatch = cls.match(/\bstars-([0-4])[-_.]5\b/);
+            if (halfDashMatch) {
+                return parseInt(halfDashMatch[1], 10) + 0.5;
+            }
+            var halfTwoDigitMatch = cls.match(/\bstars-([0-4])5\b/);
+            if (halfTwoDigitMatch) {
+                return parseInt(halfTwoDigitMatch[1], 10) + 0.5;
+            }
+            var percentMatch = cls.match(/\bstars-(10|20|30|40|50|60|70|80|90|100)\b/);
+            if (percentMatch) {
+                return parseInt(percentMatch[1], 10) / 20;
+            }
+            var intMatch = cls.match(/\bstars-([0-5])\b/);
+            if (intMatch) {
+                return parseInt(intMatch[1], 10);
             }
             return null;
         }
@@ -193,7 +217,7 @@
                     return false;
                 }
                 var $starsRating = $(this);
-                var $activeItems = $starsRating.find('.active, .selected');
+                var $activeItems = $starsRating.find('.active, .selected, .half-active, .active-half');
 
                 if ($activeItems.length > 0) {
                     var maxStars = null;
@@ -201,16 +225,21 @@
 
                     $activeItems.each(function () {
                         var $el = $(this);
+                        var cls = $el.attr('class') || '';
+                        var isHalfEl = /\b(half|half-active|active-half|star-half)\b/.test(cls);
                         var parsed = parseRatingValue($el.attr('data-rating'));
 
                         if (parsed === null) {
-                            var cls = $el.attr('class') || '';
-                            var starMatch = cls.match(/\bstar-(0|20|40|60|80|100|[1-5])\b/);
+                            var starMatch = cls.match(/\bstar-(0|10|20|30|40|50|60|70|80|90|100|[0-4][-_.]5|[1-5])\b/);
                             if (starMatch) {
-                                parsed = parseRatingValue(starMatch[1]);
+                                parsed = parseRatingValue(starMatch[1].replace(/[-_]/g, '.'));
                             } else if ($el.hasClass('trash')) {
                                 parsed = 0;
                             }
+                        }
+
+                        if (parsed !== null && parsed >= 1 && Number.isInteger(parsed) && isHalfEl) {
+                            parsed = parsed - 0.5;
                         }
 
                         if (parsed === 0) {
@@ -230,10 +259,21 @@
                     }
 
                     // Fallback: count active .star elements if they have no data-rating/star-N class
-                    var activeStarCount = $starsRating.find('.star.active, .star.selected').not('.trash, .star-0').length;
-                    if (activeStarCount >= 1 && activeStarCount <= 5) {
-                        detectedRating = activeStarCount;
-                        return false;
+                    var $activeStars = $starsRating.find('.star.active, .star.selected, .star.half-active, .star.active-half').not('.trash, .star-0');
+                    if ($activeStars.length > 0) {
+                        var counted = 0;
+                        $activeStars.each(function () {
+                            var cls = $(this).attr('class') || '';
+                            if (/\b(half|half-active|active-half|star-half)\b/.test(cls)) {
+                                counted += 0.5;
+                            } else {
+                                counted += 1;
+                            }
+                        });
+                        if (counted >= 0.5 && counted <= 5) {
+                            detectedRating = counted;
+                            return false;
+                        }
                     }
                 }
 
@@ -243,10 +283,9 @@
                     detectedRating = widgetDataRating;
                     return false;
                 }
-                var widgetCls = $starsRating.attr('class') || '';
-                var widgetMatch = widgetCls.match(/\bstars-([0-5])\b/);
-                if (widgetMatch) {
-                    detectedRating = parseInt(widgetMatch[1], 10);
+                var widgetClassRating = parseStarsClass($starsRating.attr('class') || '');
+                if (widgetClassRating !== null) {
+                    detectedRating = widgetClassRating;
                     return false;
                 }
             });
@@ -255,9 +294,9 @@
             if (detectedRating === null && $myRatings.length > 0) {
                 $myRatings.find('.stars').each(function () {
                     var cls = $(this).attr('class') || '';
-                    var match = cls.match(/\bstars-([0-5])\b/);
-                    if (match) {
-                        detectedRating = parseInt(match[1], 10);
+                    var classRating = parseStarsClass(cls);
+                    if (classRating !== null) {
+                        detectedRating = classRating;
                         return false;
                     }
                     if ($(this).hasClass('trash')) {
@@ -282,8 +321,10 @@
             }
             var starsHtml = '';
             for (var s = 1; s <= 5; s++) {
-                if (s <= userRating) {
+                if (userRating >= s) {
                     starsHtml += '<span class="my-star-filled">&#9733;</span>';
+                } else if (userRating >= s - 0.5) {
+                    starsHtml += '<span class="my-star-half"><span class="my-star-half-fill">&#9733;</span><span class="my-star-empty">&#9733;</span></span>';
                 } else {
                     starsHtml += '<span class="my-star-empty">&#9733;</span>';
                 }
@@ -305,7 +346,7 @@
                     // ignore if there is some redirection
                     if (typeof data.redirect == 'undefined') {
                         var $data = $(data);
-                        var content = "<table border=\"0\" data-tooltip-ver=\"2\"><tr><td>";
+                        var content = "<table border=\"0\" data-tooltip-ver=\"3\"><tr><td>";
                         var poster = $data.find('.film-posters').get(0);
                         if (typeof poster == 'undefined') {
                             return false;
@@ -446,7 +487,7 @@
             var content;
             $.when(retrieveFromCache(CacheType.MOVIE, getCsfdIdFromUrl(urls[urls.length - 1]))).then(function (result) {
                 cache = result;
-                if (typeof cache != 'undefined' && cache != null && cache.tooltipContent != null && cache.tooltipContent.indexOf('data-tooltip-ver="2"') !== -1) {
+                if (typeof cache != 'undefined' && cache != null && cache.tooltipContent != null && cache.tooltipContent.indexOf('data-tooltip-ver="3"') !== -1) {
                     content = cache.tooltipContent;
                     fillUpMoviePopup(content, e);
                 } else {
