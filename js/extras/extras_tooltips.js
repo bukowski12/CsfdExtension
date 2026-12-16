@@ -146,7 +146,7 @@
                 .not('a[href*="/bazar/"]')
                 .not('a[href*="/oceneni/"]')
                 .not('a[href*="/zajimavosti/"]')
-                .not('a[href*="/recenze/"]')
+                .not('a[href*="/recenze/"]:not([href*="?review="])')
                 .not('a[href*="/galerie/"]')
                 .not('a[href*="/filmoteka/"]')
                 .not('a[href*="/komentare/"]')
@@ -457,6 +457,13 @@
             if (movie_link.match("^https://www.csfd.cz/")) {
                 movie_link_prefix = "";
             } else {
+                movie_link_prefix = "https://www.csfd.cz";
+            }
+
+            // Normalize subpage/query links (e.g. /film/123-slug/recenze/?review=456) to base movie URL
+            var base_movie_match = movie_link.match(/^(?:https:\/\/www\.csfd\.cz)?(\/film\/[^/?#]+\/)/);
+            if (base_movie_match) {
+                movie_link = base_movie_match[1];
                 movie_link_prefix = "https://www.csfd.cz";
             }
 
